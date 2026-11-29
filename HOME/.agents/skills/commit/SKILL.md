@@ -87,9 +87,12 @@ ID from the user. A configured default, an earlier turn's model, and the
 most recently modified session file are insufficient on their own.
 
 For delegated work, use the model recorded in the run report for that
-contribution. When the exact model still cannot be verified, use
-`Assisted-by: AGENT_NAME:unknown` and explain the missing evidence in the
-commit report. Keep `unknown` as written.
+contribution. If any required model ID remains unverified, use the client's
+question tool, when available, to ask the user for the exact ID. Wait for
+confirmation before committing. If the question tool is unavailable or
+the answer does not establish the exact ID, stop before `git commit` and
+tell the user which ID is missing. Every required `Assisted-by` trailer
+must contain a verified model ID.
 
 Use the canonical model ID in the trailer. Before running `git commit`,
 normalize every confirmed `Assisted-by` model ID, including your own and any
