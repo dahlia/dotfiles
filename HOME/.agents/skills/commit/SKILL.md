@@ -55,12 +55,18 @@ be:
 Assisted-by: AGENT_NAME:MODEL_VERSION
 ~~~~
 
-Use the canonical model ID, not the raw provider or execution route. For
-delegated work, start with the relevant run report's significant contributions
-that actually affected this commit. Before running `git commit`, normalize
-every proposed `Assisted-by` model ID, including your own and any copied from
-an earlier report. If available, use the shared offline normalizer on the
-model part only:
+Before normalizing, confirm the exact model ID for your session from session
+metadata, the active model shown by the client, or the user's explicit
+identification of the session model. A configured default can be overridden
+for a session. For delegated work, use the run report for each significant
+contribution that affected the commit. If you can't confirm an exact ID, omit
+that trailer and say why in your report to the user.
+
+Use the canonical model ID in the trailer. Before running `git commit`,
+normalize every confirmed `Assisted-by` model ID, including your own and any
+copied from a run report. The normalizer can echo an unknown input unchanged,
+so its output alone doesn't establish that an ID is valid. If available, use
+the shared offline normalizer on the model part only:
 
 ~~~~ bash
 python3 "$HOME/.agents/skills/cross-subagents/scripts/models.py" normalize-id -- "openai/gpt-6.2-sol-fast"
