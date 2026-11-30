@@ -25,6 +25,11 @@ from review_artifacts import release_artifacts
 INDEX_PERSISTENT_FLAG_MASK = 0xE0000000
 
 
+class OriginDrift(Exception):
+    def __init__(self, changes):
+        self.changes = changes
+
+
 def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'})
 
@@ -79,11 +84,18 @@ def tree(root, allowed, tracked, nested_roots=None):
     protected_paths = set(tracked)
     for rel_repo in nested_roots:
         try:
-            for item in git(root / rel_repo, 'ls-files', '-z').split(b'\0'):
-                if item:
-                    protected_paths.add(f'{rel_repo}/{os.fsdecode(item)}')
+            protected_paths.update(f'{rel_repo}/{item}' for item in tracked_paths(root / rel_repo))
         except subprocess.CalledProcessError:
             pass
+
+    # Precompute ancestors so pruning large dependency trees does not involve
+    # scanning the index for every entry.
+    protected_paths.update(
+        parent.as_posix()
+        for rel in protected_paths | set(nested_roots)
+        for parent in Path(rel).parents
+    )
+    protected_paths.update(nested_roots)
 
     def visit(directory):
         marker = directory / '.git'
@@ -96,11 +108,7 @@ def tree(root, allowed, tracked, nested_roots=None):
             if path.name == '.git' and path.is_dir() and not path.is_symlink():
                 continue
             excluded = any(rel == p or rel.startswith(p + '/') for p in allowed)
-            protected = rel in protected_paths or any(
-                t.startswith(rel + '/') for t in protected_paths
-            )
-            contains_repo = any(n == rel or n.startswith(rel + '/') for n in nested_roots)
-            if excluded and not protected and not contains_repo:
+            if excluded and rel not in protected_paths:
                 continue
             result[rel] = record(path)
             if result[rel][0] == 'dir':
@@ -252,10 +260,19 @@ def compare(before, after):
 
 
 def tracked_paths(root):
-    return {os.fsdecode(p) for p in git(root, 'ls-files', '-z').split(b'\0') if p}
+    paths = git(root, 'ls-files', '-z')
+    try:
+        git(root, 'rev-parse', '--verify', '--quiet', 'HEAD')
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+    else:
+        # A staged deletion does not make a checked-in path disposable.
+        paths += git(root, 'ls-tree', '-r', '--name-only', '-z', 'HEAD')
+    return {os.fsdecode(p) for p in paths.split(b'\0') if p}
 
 
-def prepare_copy(root, copy):
+def prepare_copy(root, copy, generated):
     """Copy a self-contained checkout without Git or file storage sharing."""
     if copy.is_relative_to(root) or root.is_relative_to(copy) or os.path.lexists(copy):
         raise ValueError('review copy must be a new directory outside the original')
@@ -284,14 +301,16 @@ def prepare_copy(root, copy):
         git_dirs.add(git_dir)
 
     tracked = tracked_paths(root)
-    # Compare the entire source, not only the paths the reviewer will guard:
-    # ignored files can still be inputs, and the copy must see untracked files.
-    before = snapshot(root, [], tracked)[0]
+    # Copy dependencies too, but compare only protected inputs. Ordinary
+    # ignored files can still be inputs, and copy-only output exemptions do
+    # not apply to the original.
+    before = snapshot(root, generated, tracked)[0]
     shutil.copytree(root, copy, symlinks=True, ignore=lambda directory, names:
                     {'worktrees'} if Path(directory) in git_dirs else set())
-    copied = snapshot(copy, [], tracked)[0]
-    if compare(before, snapshot(root, [], tracked)[0]):
-        raise ValueError('original changed during review copy preparation; preserve artifacts')
+    copied = snapshot(copy, generated, tracked)[0]
+    changes = compare(before, snapshot(root, generated, tracked)[0])
+    if changes:
+        raise OriginDrift(changes)
     if compare(before, copied):
         raise ValueError('review copy does not match the original inputs')
     for rel, entry in before['tree'].items():
@@ -300,7 +319,8 @@ def prepare_copy(root, copy):
             expected = copy / target.relative_to(root) if target.is_relative_to(root) else target
             if (copy / rel).resolve() != expected:
                 raise ValueError(f'symlink changes target in review copy: {rel}')
-    return {'root': str(root), 'copy': str(copy), 'tracked': sorted(tracked), 'before': before}
+    return {'root': str(root), 'copy': str(copy), 'tracked': sorted(tracked),
+            'generated': generated, 'before': before}
 
 
 def native_result(handoff, receipt):
@@ -337,6 +357,14 @@ def native_result(handoff, receipt):
             'denials_observed': receipt.get('denials_observed'), 'result_file': result_file}
 
 
+def read_paths(name):
+    paths = json.loads(os.environ.get(name, '[]'))
+    if not isinstance(paths, list) or any(not isinstance(p, str) or not p or
+            Path(p).is_absolute() or any(c in ('', '.', '..', '.git') for c in p.split('/')) for p in paths):
+        raise ValueError(f'{name} must be a JSON array of relative paths without .git or traversal')
+    return paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
@@ -368,34 +396,39 @@ def main():
         raise ValueError('--stdin is required before execution')
     if args.native_begin and (not args.agent or not args.model):
         raise ValueError('native begin requires --agent and --model')
-    allowed = json.loads(os.environ.get('REVIEW_OUTPUT_PATHS', '[]'))
-    if not isinstance(allowed, list) or any(not isinstance(p, str) or not p or
-            Path(p).is_absolute() or any(c in ('', '.', '..', '.git') for c in p.split('/')) for p in allowed):
-        raise ValueError('REVIEW_OUTPUT_PATHS must be a JSON array of relative directory paths without .git or traversal')
+
     def save(suffix, data):
         path = Path(str(prefix) + suffix)
         with path.open('x', encoding='utf-8') as f:
             os.chmod(path, 0o600)
             json.dump(data, f, indent=2, ensure_ascii=True)
+
+    def report_origin(changes, phase):
+        status = 'mutated' if changes else 'unchanged'
+        save('.origin.guard.json', {'status': status, 'phase': phase, 'changes': changes})
+        if changes:
+            print('ORIGINAL REPOSITORY CHANGED: ' + str(prefix) + '.origin.guard.json', file=sys.stderr)
+        return 40 if changes else 0
+
     if args.prepare_copy:
         copy = Path(os.path.abspath(args.prepare_copy))
         if copy.parent != prefix.parent or copy.parent != copy.parent.resolve():
             raise ValueError('review copy must be a sibling of the guard prefix')
         if Path(str(prefix) + '.origin.json').exists():
             raise ValueError('prefix already used; choose a fresh attempt prefix')
-        save('.origin.json', prepare_copy(root, copy))
+        try:
+            origin = prepare_copy(root, copy, read_paths('REVIEW_GENERATED_PATHS'))
+        except OriginDrift as error:
+            return report_origin(error.changes, 'prepare')
+        save('.origin.json', origin)
         return 0
     if args.verify_origin:
         origin = json.loads(Path(str(prefix) + '.origin.json').read_text())
         if origin['root'] != str(root):
             raise ValueError('origin snapshot belongs to a different repository')
-        after = snapshot(root, [], set(origin['tracked']))[0]
+        after = snapshot(root, origin.get('generated', []), set(origin['tracked']))[0]
         changes = compare(origin['before'], after)
-        status = 'mutated' if changes else 'unchanged'
-        save('.origin.guard.json', {'status': status, 'changes': changes})
-        if changes:
-            print('ORIGINAL REPOSITORY CHANGED: ' + str(prefix) + '.origin.guard.json', file=sys.stderr)
-        return 40 if changes else 0
+        return report_origin(changes, 'verify')
     if args.native_finish:
         handoff = json.loads(Path(str(prefix) + '.handoff.json').read_text())
         if handoff['root'] != str(root):
@@ -417,6 +450,7 @@ def main():
         release_artifacts(prefix)
         print(json.dumps(result))
         return code
+    allowed = read_paths('REVIEW_GENERATED_PATHS') + read_paths('REVIEW_OUTPUT_PATHS')
     tracked = tracked_paths(root)
     before, git_paths = snapshot(root, allowed, tracked)
     save('.before.json', before)

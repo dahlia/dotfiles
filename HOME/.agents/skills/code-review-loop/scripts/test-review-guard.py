@@ -36,10 +36,12 @@ class GuardTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.root), *args])
 
-    def copy_attempt(self, flag, *args):
+    def copy_attempt(self, flag, *args, generated=(), outputs=()):
         return subprocess.run([sys.executable, str(SCRIPTS / 'review-guard.py'),
             '--root', str(self.root), '--prefix', str(self.base / 'copy-attempt'),
-            flag, *map(str, args)], capture_output=True)
+            flag, *map(str, args)], capture_output=True,
+            env={**os.environ, 'REVIEW_GENERATED_PATHS': json.dumps(generated),
+                 'REVIEW_OUTPUT_PATHS': json.dumps(outputs)})
 
     def test_copy_preserves_review_inputs_and_only_copy_mutates(self):
         (self.root / 'source').write_text('staged')
@@ -74,6 +76,42 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 40, result.stderr)
         changes = json.loads((self.base / 'copy-attempt.origin.guard.json').read_text())['changes']
         self.assertEqual(changes, ['tree:untracked'])
+
+    def test_declared_generated_paths_are_copied_but_excluded_from_origin_guard(self):
+        copy = self.base / 'copy'
+        output = self.root / 'custom-build'
+        output.mkdir()
+        (output / 'artifact').write_text('generated dependency')
+        result = self.copy_attempt('--prepare-copy', copy, generated=['custom-build'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((copy / 'custom-build' / 'artifact').read_text(), 'generated dependency')
+
+        shutil.rmtree(output)
+        self.assertEqual(self.copy_attempt('--verify-origin').returncode, 0)
+
+    def test_origin_exclusions_cannot_be_widened_after_preparation(self):
+        result = self.copy_attempt('--prepare-copy', self.base / 'copy', outputs=['cache'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.root / 'cache').mkdir()
+        (self.root / 'cache' / 'input').write_text('new local input')
+
+        result = self.copy_attempt('--verify-origin', generated=['cache'])
+        self.assertEqual(result.returncode, 40, result.stderr)
+        report = json.loads((self.base / 'copy-attempt.origin.guard.json').read_text())
+        self.assertIn('tree:cache/input', report['changes'])
+
+    def test_origin_tracks_paths_in_head_even_after_staged_deletion(self):
+        self.git('add', '-f', 'ignored')
+        self.git('commit', '-qm', 'track file')
+        self.git('rm', '--cached', 'ignored')
+        result = self.copy_attempt('--prepare-copy', self.base / 'copy', generated=['ignored'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        (self.root / 'ignored').write_text('edited tracked input')
+        result = self.copy_attempt('--verify-origin')
+        self.assertEqual(result.returncode, 40, result.stderr)
+        report = json.loads((self.base / 'copy-attempt.origin.guard.json').read_text())
+        self.assertEqual(report['changes'], ['tree:ignored'])
 
     def test_copy_rejects_linked_worktree(self):
         linked = self.base / 'linked'

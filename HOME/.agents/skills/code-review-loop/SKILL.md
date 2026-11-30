@@ -51,13 +51,14 @@ SCOPE_FILE="$WORK/scope.md"
 CROSS="<cross-subagents skill directory>"
 GUARD="<this skill's directory>/scripts/review-guard.py"
 RUN_ID="review-$(date +%s)-$$"
-export REVIEW_OUTPUT_PATHS='[]'           # e.g. '["node_modules/.cache","dist","__pycache__"]'
+export REVIEW_OUTPUT_PATHS='[]'
+export REVIEW_GENERATED_PATHS='[]'
 ~~~~
 
 If the cross-subagents cache (`$CROSS_SUBAGENTS_CACHE_DIR`, default
 `$XDG_CACHE_HOME/cross-subagents`) resolves inside the repository, export
 `CROSS_SUBAGENTS_CACHE_DIR="$WORK/cross-cache"` before planning or running
-reviewers. Do not exempt runner writes in the original repository.
+reviewers. Keep runner writes outside the original repository.
 
 Every file this skill generates lives in `$WORK`, never in the repository. A
 prompt or a `review.json` written to the working tree shows up as an untracked
@@ -101,6 +102,19 @@ Step 1: Determine mode and review scope
 ~~~~ bash
 git status --short
 ~~~~
+
+Before choosing the mode or launching a reviewer, identify disposable
+outputs based on the repository's tool configuration, ignore rules and
+known validation commands. Declare the confirmed paths in
+`REVIEW_GENERATED_PATHS` as a JSON array of exact, repository-relative paths.
+For example, dependency installs, bytecode caches and build outputs qualify
+when they can be regenerated and their contents are outside the review scope.
+A name or an ignore rule alone is insufficient. Declare the narrowest paths
+that contain only disposable untracked content. Keep unknown paths and local
+inputs such as fixtures or configuration in scope as appropriate. Disregard
+untracked generated entries when choosing the mode and describing the
+uncommitted range. Use `REVIEW_OUTPUT_PATHS` for additional disposable
+outputs expected only in the review copy.
 
  -  **Pre-commit mode** — uncommitted changes exist (staged, unstaged or
     untracked). All review-driven fixes accumulate into one final commit.
@@ -266,6 +280,12 @@ unstaging or changing a staged entry still is. HEAD, its symbolic ref chain,
 and its resolved commit remain protected, including in nested repositories.
 Changes to unrelated shared refs from other worktrees and ref packing do not
 invalidate the review; loose/packed ref storage is compared by its HEAD meaning.
+Both guards skip untracked content at paths declared in
+`REVIEW_GENERATED_PATHS`, even when Git does not ignore it. This affects
+comparison and backup. The copy still includes dependencies for checks.
+Paths in HEAD or the index and nested Git state stay protected. If a check
+rewrites a dependency or another input it relies on, verify that check
+against the baseline before counting it.
 
 Pick the prompt template from `references/review-prompts.md`:
 
@@ -276,8 +296,10 @@ Pick the prompt template from `references/review-prompts.md`:
     read*
  -  step 2/3 later round → “Frontier — re-review”
 
-Substitute the range and the scope contract. Never paste a diff or file
-contents into the prompt; the reviewer reads the repository itself.
+Create a private scratch directory outside the checkout for each attempt,
+including native attempts. Substitute its path, the range and the scope
+contract into the prompt. The reviewer reads the diff and surrounding files
+directly from the checkout.
 
 ~~~~ bash
 STEP=2
@@ -288,15 +310,21 @@ STEP_ROUTE=$(jq -r '.selected.route_id' "$WORK/step${STEP}.json")
 PREFIX="$WORK/step${STEP}-r${ROUND}-a${ATTEMPT}"
 PROMPT="$PREFIX.prompt.txt"
 COPY="$PREFIX.repo"
+SCRATCH="$PREFIX.scratch"
+mkdir -m 700 "$SCRATCH"
 
 TASK_ID="step${STEP}-r${ROUND}-a${ATTEMPT}"
 
-if python3 "$GUARD" --root "$REPO_ROOT" --prefix "$PREFIX" --prepare-copy "$COPY"; then
+PREPARE_EXIT=0
+python3 "$GUARD" --root "$REPO_ROOT" --prefix "$PREFIX" --prepare-copy "$COPY" ||
+  PREPARE_EXIT=$?
+if [ "$PREPARE_EXIT" -eq 0 ]; then
   GUARDED_EXIT=0
   python3 "$GUARD" --root "$COPY" \
     --prefix "$PREFIX" --stdin "$PROMPT" -- \
     bwrap --bind / / --ro-bind "$REPO_ROOT" "$REPO_ROOT" \
       --ro-bind "$PREFIX.origin.json" "$PREFIX.origin.json" \
+      --setenv TMPDIR "$SCRATCH" \
       --dev /dev --proc /proc --unshare-pid --die-with-parent -- \
     python3 "$CROSS/scripts/run.py" \
       --run-id "$RUN_ID" \
@@ -316,6 +344,9 @@ if python3 "$GUARD" --root "$REPO_ROOT" --prefix "$PREFIX" --prepare-copy "$COPY
     ORIGIN_EXIT=$?
 fi
 ~~~~
+
+If preparation returns 40, read `$PREFIX.origin.guard.json` and follow the
+origin recovery procedure before launching a reviewer.
 
 Check `bwrap` and its mount permissions before attempting the CLI launch.
 A confirmed pre-launch failure is unavailable, not uncertain reviewer
@@ -415,11 +446,13 @@ an earlier completion event or answer to close another attempt.
 
 ### Classify the round
 
-First require verified termination for a launched reviewer and an
-`"unchanged"` origin guard. If the original changed or its guard could not
-verify it, or a launched reviewer might still be active, stop the entire
-loop without further edits or commits. Show changed paths, preserve `$WORK`,
-and never reset, clean or extract an archive over the user's work.
+First verify termination for any launched reviewer. If it might still be
+active, finish or stop it and verify termination before proceeding. An
+unverified termination or an unreadable origin guard is a safety failure;
+preserve `$WORK` and leave the original alone. If the origin guard reports
+changes, follow [recovering from origin changes](references/review-evidence.md#recovering-from-origin-changes).
+That procedure also applies when copy preparation returns 40 and when a
+protected inspection-only run reports a change in the original.
 
 Before counting coverage, require successful reviewer execution, valid JSON
 metadata with `status: ok`, no model substitution, no denials and a nonempty
@@ -574,6 +607,11 @@ unstaged is silently dropped from the commit — and in pre-commit mode the
 review covered unstaged and untracked files too, which is exactly where a
 review-driven fix tends to land.
 
+Check that the original still matches the reviewed state, allowing for your
+verified fixes. If unexpected changes appeared, use the origin recovery
+procedure before staging or committing. Review the full staged diff before
+committing and leave unrelated staged changes out of the review commit.
+
 ~~~~ bash
 git status --short          # everything the review touched, and nothing else
 git add -- <the reviewed paths>
@@ -637,6 +675,8 @@ Close with a short summary the user can act on:
 
 Report execution modes, allowed output paths, retries and any validation that
 could not run. Group incidental tool output by directory if worth mentioning.
+Report any scratch files moved, origin changes that required a restart, and
+any review coverage that could not be reestablished.
 For mutations that could affect review evidence, list what changed, which
 findings or checks were confirmed on the baseline, and any remaining coverage
 gaps. If any attempt failed, was blocked, changed an input or Git state,

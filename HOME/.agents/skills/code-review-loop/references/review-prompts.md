@@ -11,8 +11,10 @@ sending.
     or “the commits in `a1b2c3d..HEAD` on branch `feature/auth`“.
  -  `[GOAL]`, `[IN SCOPE]`, `[NON-GOALS]` — copied verbatim from the scope
     contract written in Step 0.
- -  `[OUTPUT PATHS]` — declared disposable repository output directories, or
-    none.
+ -  `[OUTPUT PATHS]` — the generated and copy-only output paths declared for
+    this attempt, or none for inspection-only runs.
+ -  `[SCRATCH DIR]` — the private temporary directory outside the checkout
+    created for this attempt.
  -  `[PREVIOUS FINDINGS]` — for re-reviews, a terse list of the previous round's
     findings, each marked *fixed*, *rejected* (with the reason) or *deferred*.
  -  `[ROLE]` — for step 2, `second step`; for step 3, `independent final read`.
@@ -27,8 +29,14 @@ Do not inspect or write to another checkout. If anything rewrites a protected
 input, stop using the changed input. In the final answer state what changed,
 which evidence was obtained on the original inputs, and what still needs
 checking. Do not use the clean sentinel to hide a write or a coverage gap."
-For small test scripts or fixtures, use scratch space outside the checkout
-and keep the code under test unchanged.
+Add this instruction to every attempt, including re-reviews and confirmations:
+"Use `[SCRATCH DIR]` for temporary validation scripts, fixtures and logs.
+If a check requires a temporary file inside the checkout, use a new path in
+the review copy and keep the code under test unchanged. Before finishing,
+move the file to `[SCRATCH DIR]` and report its original and new paths.
+If it cannot be moved, report its exact path and why. Never move or delete
+pre-existing files. This exception is only for temporary validation files
+that cannot work from scratch space."
 
 Contents:
 
@@ -52,7 +60,7 @@ Review scope: [RANGE]
 Read the repository yourself using file tools and shell inspection commands.
 Do not edit source, fixtures, manifests, lockfiles or Git state. You may run
 focused tests, builds and type checks with existing dependencies. Temporary
-files and runtime caches are allowed; repository outputs must stay in these
+files and runtime caches are allowed. Keep build and tool outputs in these
 declared disposable paths: [OUTPUT PATHS]. Do not install dependencies, update
 snapshots, regenerate protected source or start/change external services. If a
 necessary read or check is blocked, report the limitation instead of guessing.
@@ -154,7 +162,7 @@ running isolated, so none of that is loaded for you automatically.
 
 Do not edit source, fixtures, manifests, lockfiles or Git state. You may run
 focused tests, builds and type checks using existing dependencies. Temporary
-files and runtime caches are allowed; repository outputs must stay in these
+files and runtime caches are allowed. Keep build and tool outputs in these
 declared disposable paths: [OUTPUT PATHS]. Do not install dependencies, update
 snapshots, regenerate protected source or start/change external services.
 Report any necessary read or check that could not run; do not claim a
