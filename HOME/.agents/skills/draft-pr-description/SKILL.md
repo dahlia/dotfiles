@@ -308,8 +308,6 @@ Name the file after the PR's subject in lowercase kebab case. When the draft
 revises an existing PR, prefix the number: `1387-pin-opentelemetry-sdk.md`, and
 record that number in the frontmatter.
 
-Report the absolute path when you finish.
-
 
 Review the pull request
 -----------------------
@@ -361,11 +359,13 @@ path; do not retry in a loop or install a clipboard package for one draft.
 Hand it over
 ------------
 
-Tell the user where the draft is, what it contains in one line, whether the body
-is on the clipboard, and what still needs a decision: a missing reviewer, a
-milestone you left unset, a material verification gap, a template section that
-needs their input. If they want it posted, `gh pr create` takes the fields
-directly:
+In the final reply, show each saved draft's full absolute path as a separate
+inline code span so the user can select and copy it. A clickable link can
+accompany the path. Describe what each draft contains in one line, say whether
+the body is on the clipboard, and mention any decisions still needed, such as
+a missing reviewer, an unset milestone, a material verification gap, or a
+template section that needs their input. If they want it posted,
+`gh pr create` takes the fields directly:
 
 ~~~~ bash
 python3 <skill-dir>/scripts/copy_body.py draft.md --body-out /tmp/pr-body.md

@@ -275,8 +275,6 @@ Name the file after the issue's subject in lowercase kebab case. When the draft
 revises an issue that already exists, prefix the number: `39-escape-tabs.md`,
 and record that number in the frontmatter.
 
-Report the absolute paths when you finish.
-
 
 Review the issue
 ----------------
@@ -299,10 +297,12 @@ the draft over, also check:
 Hand it over
 ------------
 
-Tell the user where each draft is, what it contains in one line, and what still
-needs a decision: missing environment details, a milestone you left unset, a
-relation you were unsure about. If they want it posted, `gh issue create` takes
-the fields directly:
+In the final reply, show each saved draft's full absolute path as a separate
+inline code span so the user can select and copy it. A clickable link can
+accompany the path. In one line per draft, describe what it contains and
+mention any decisions still needed, such as missing environment details, an
+unset milestone, or an uncertain relation. If they want it posted,
+`gh issue create` takes the fields directly:
 
 ~~~~ bash
 gh issue create --repo OWNER/REPO \
