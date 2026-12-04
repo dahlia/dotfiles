@@ -282,6 +282,32 @@ Use an en dash (–) for ranges: 2019–2023, pp. 10–15, Monday–Friday.
 
 Use the ellipsis character (…) rather than three periods (...).
 
+#### Parentheses
+
+Outside a sentence, put one or more complete sentences inside the parentheses.
+End each with a full stop, question mark, or exclamation mark. Avoid noun
+phrases and other fragments in this position. If you use a fragment, it still
+needs sentence-ending punctuation inside the closing parenthesis.
+
+Within a sentence, avoid sentence-ending punctuation inside the parentheses.
+Commas and semicolons are allowed. Check that the sentence reads grammatically
+and makes sense both when you remove the entire parenthetical and when you
+remove only the parentheses, leaving their contents in place.
+
+Correct examples
+
+- Koreans (both South and North) have a short temper.
+- JavaScript is currently one of the most widely used programming languages.
+  (And JavaScript, too.)
+
+Incorrect examples
+
+- Koreans (both South and Korean.) have a short temper.
+- JavaScript is currently one of the most widely used programming languages.
+  (And JavaScript too)
+
+#### Quotations and emphasis
+
 Apply these punctuation conventions inside direct quotations too. Keep the
 source's wording, spelling, and capitalization, including errors. Add `[sic]`
 immediately after an error only when readers might otherwise mistake it for a
