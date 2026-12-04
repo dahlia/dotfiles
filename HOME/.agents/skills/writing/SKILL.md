@@ -45,6 +45,8 @@ Do not append a bare link label after a complete sentence or put it on its own
 line after a paragraph. This rule concerns the rendered prose. Markdown
 reference definitions can still go at the end of the document, and dedicated
 bibliographies and navigation lists can still use standalone links.
+When you add a parenthetical source reference, place it before the sentence's
+closing punctuation as described under [Parentheses](#parentheses).
 
 ## Editing an existing draft
 
@@ -294,17 +296,28 @@ Commas and semicolons are allowed. Check that the sentence reads grammatically
 and makes sense both when you remove the entire parenthetical and when you
 remove only the parentheses, leaving their contents in place.
 
+Apply the punctuation rules to the rendered text, including parentheses that
+contain a link, citation, or other reference. When attaching a parenthetical
+reference to a sentence, prefer placing it immediately before the sentence's
+terminal punctuation. A reference that serves only as a citation can stay
+parenthetical even if its label would not read grammatically with the
+parentheses removed. The sentence must still make sense without the citation.
+
 Correct examples
 
 - Koreans (both South and North) have a short temper.
 - JavaScript is currently one of the most widely used programming languages.
   (And JavaScript, too.)
+- ``After an inbox rejection, it parses the signature headers and calls
+  `validatePublicUrl()` again ([Claire's diagnostic change][claire]).``
 
 Incorrect examples
 
 - Koreans (both South and Korean.) have a short temper.
 - JavaScript is currently one of the most widely used programming languages.
   (And JavaScript too)
+- ``After an inbox rejection, it parses the signature headers and calls
+  `validatePublicUrl()` again. ([Claire's diagnostic change][claire])``
 
 #### Quotations and emphasis
 
