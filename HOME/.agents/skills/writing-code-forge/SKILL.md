@@ -111,6 +111,11 @@ Link to the evidence
     not the document's front page. Use the canonical
     `https://w3id.org/fep/xxxx` URL for a Fediverse Enhancement Proposal, not
     its rendered repository URL.
+ -  For Markdown reference links, use the link text as the reference ID by
+    default. Write `[FEP-8b32]` in the prose and define
+    `[FEP-8b32]: https://w3id.org/fep/8b32`. Use a separate ID when the link
+    text is very long or when identical link text needs to point to different
+    URLs.
  -  For issues and changes on the same forge instance, use its native
     references without backticks or manual links. On GitHub, use `#123` or
     `owner/repo#123` for an issue or pull request. On GitLab, use `#123` for an
