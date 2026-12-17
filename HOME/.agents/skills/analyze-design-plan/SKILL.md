@@ -33,10 +33,9 @@ Setup
     baseline in `00-run.md`. Write all user-facing artifacts in the language of
     the request unless the user specifies another.
 4.  Read [the review protocol](references/review-protocol.md) before selecting
-    routes, estimating calls, or starting the first stage. Preflight viable
-    routes and obtain any required approval before dispatch. Never send
-    confidential issue material or project data to another service without
-    authorization.
+    routes or starting the first stage. Preflight viable routes before
+    dispatch. Never send confidential issue material or project data to
+    another service without authorization.
 
 
 Choose the workflow

@@ -1,8 +1,8 @@
 Stage review protocol
 =====================
 
-Select, budget, and prepare
----------------------------
+Select and prepare
+------------------
 
  -  Follow the installed `cross-subagents` skill and its selection, execution,
     session, quota, and reporting instructions. Use its least-authority
@@ -26,20 +26,16 @@ Select, budget, and prepare
     unverified or unavailable, actively look for another eligible route for
     that exact model or a verified latest stable model in another suitable
     lineage/vendor. Recheck vendor diversity, frontier tier for final review,
-    permissions and budget. Disclose the alternative and its rationale before
-    use. Never call an older release within a lineage “latest.” If only a
-    nonqualifying replacement exists, explain the closest option and ask
-    whether the user wants to revise the requirements or wait; remain blocked
-    until then. Do not silently introduce metered billing or broaden
-    permissions.
- -  Budget the whole workflow early: five stages × (two reviewers × two rounds
+    permissions, and any user-specified budget limits. Disclose the
+    alternative and its rationale before use. Never call an older release
+    within a lineage “latest.” If only a nonqualifying replacement exists,
+    explain the closest option and ask whether the user wants to revise the
+    requirements or wait; remain blocked until then. Do not silently
+    introduce metered billing or broaden permissions.
+ -  Plan for the full review workload: five stages × (two reviewers × two rounds
     + one final review) = **25 reviewer calls minimum**, before retries,
-    reopened gates, or extra review. Use the cross-subagents cost gate before
-    any fan-out, pricing selected routes or saved plans and following its
-    confirmation and revalidation rules. State the aggregate estimate and the
-    assumptions. Follow its orchestration rules for batches of three or more.
-    If the estimate rises materially, disclose the change and obtain approval
-    where required.
+    reopened gates, or extra review. Follow the `cross-subagents` orchestration
+    rules for batches of three or more.
  -  Keep a stage ledger of route, canonical model, vendor, task and session
     IDs, draft revision reviewed, receipts and outcome. Preserve the exact
     reviewed drafts as snapshots or another verifiable revision history. Verify
@@ -99,6 +95,6 @@ substantive revision, take it back through the regular reviewers in their
 original sessions, then obtain another frontier check of the resulting
 revision. Retain the final reviewer and session for follow-up where possible;
 if no follow-up is possible, do not count the prior check for the new revision.
-Revalidate budget as needed. A veto, missing check, or user preference to skip
-reviews is not a pass under this protocol. Record the disposition and point to
-the final artifact and receipts in the ledger.
+A veto, missing check, or user preference to skip reviews is not a pass under
+this protocol. Record the disposition and point to the final artifact and
+receipts in the ledger.
