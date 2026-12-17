@@ -237,6 +237,35 @@ CODEX_NESTED_SANDBOX_REPORT = re.compile(
     r"(`?)" + re.escape(CODEX_NESTED_SANDBOX_ERROR) + r"\1\.?",
     re.IGNORECASE,
 )
+SANDBOX_SETUP_FAILURE = re.compile(
+    r"sandbox-exec: sandbox_apply:|"
+    r"bwrap: (?:creating new namespace failed|no permissions to create (?:a )?new namespace)|"
+    r"(?:failed to (?:initialize|install|apply) (?:the )?(?:landlock|seccomp)|"
+    r"(?:landlock|seccomp)(?: enforcement)? is not supported)",
+    re.IGNORECASE,
+)
+
+
+def sandbox_retry_reason(result: dict[str, Any], agent_info: dict[str, Any]) -> str | None:
+    """Use local credential or sandbox setup failures as evidence for a same-route retry."""
+    if result.get("cleanup_verified") is not True or not agent_info.get("usable"):
+        return None
+    error_class = result.get("error_class")
+    error = result.get("error") or ""
+    if error_class == "auth_access" or (
+        error_class == "auth" and agent_info.get("authenticated") and not agent_info.get("stale")
+        and re.search(r"\b(?:not logged in|login required)\b", error, re.IGNORECASE)
+    ):
+        return "credential access failed in the sandboxed attempt"
+    if error_class in (None, "failed", "format", "permission") and (
+        SANDBOX_SETUP_FAILURE.search(error)
+        or any(
+            isinstance(denial, str) and SANDBOX_SETUP_FAILURE.search(denial)
+            for denial in (result.get("denials_observed") or [])
+        )
+    ):
+        return "sandbox setup failed"
+    return None
 
 
 def _codex_self_reported_denial(final_text: str) -> str | None:
@@ -3272,6 +3301,7 @@ def execute_task(
     exclude_quota_agents: list[str] | None = None,
     quota_cache_only: bool = False,
     quota_state: dict[str, Any] | None = None,
+    allow_sandbox_fallback: bool = False,
 ) -> dict[str, Any]:
     eff_run_id = validate_safe_identifier(
         run_id or os.environ.get("CROSS_SUBAGENTS_RUN_ID") or f"run-{int(time.time())}",
@@ -3378,12 +3408,12 @@ def execute_task(
             selection_rationale = ""
             preflight_block: str | None = None
             preflight_buckets: list[str] = []
+            plan = load_selection_plan(eff_run_id)
 
             if route_str and route_str.lower() != "auto":
                 explicit_route = resolve_explicit_route(route_str, force_route=force_route)
                 # Collection ownership saved by the coordinator applies to
                 # preflight as well as fallback planning. A caller may narrow it.
-                plan = load_selection_plan(eff_run_id)
                 planned_quota = planned_constraints_for_route(plan, explicit_route["route_id"]) if plan else None
                 if planned_quota is not None:
                     saved_allowed = planned_quota.get("quota_agents")
@@ -3756,8 +3786,7 @@ def execute_task(
             child_env["CROSS_SUBAGENTS_RUN_ID"] = eff_run_id
             child_env["CROSS_SUBAGENTS_PARENT_INSTANCE"] = lease["instance_id"]
             child_env["CROSS_SUBAGENTS_PARENT_TASK_ID"] = eff_task_id
-            if effective_sandbox != "bypass":
-                child_env["CROSS_SUBAGENTS_AUTH_CONTEXT"] = "restricted"
+            sandbox_env = {**child_env, "CROSS_SUBAGENTS_AUTH_CONTEXT": "restricted"}
 
             # The guard's own artifacts live under the run directory. When the
             # cache is inside --cwd, writing them between snapshot and verify
@@ -3781,6 +3810,18 @@ def execute_task(
             recovery_selections = 0
             attempted_routes: set[str] = set()
             primary = explicit_route if preflight_block else route_chain[0]
+            sandbox_required_routes = {
+                step["route_id"] for step in (plan.get("steps") or [])
+                if step.get("route_id")
+                and (step.get("constraints") or {}).get("sandbox") in ("read-only", "workspace-write")
+            }
+            can_retry_without_sandbox = (
+                effective_sandbox != "bypass"
+                and (caller_supplied_sandbox is None or allow_sandbox_fallback)
+                and not no_tools
+                and not resume_session_id
+                and primary["route_id"] not in sandbox_required_routes
+            )
             primary_billing = primary.get("billing_mode") or classify_route_billing(primary)
             recovery_billing = {"subscription", "free", primary_billing}
             if preflight_block:
@@ -3850,8 +3891,11 @@ def execute_task(
                 if agent == "opencode" and agent_version:
                     current_recipe_flags.setdefault("version", agent_version)
 
-                # Each route in route_chain may run at most 1 initial attempt + 1 adapted recipe retry on `no_option`
-                for recipe_retry_idx in range(2):
+                attempt_sandbox = effective_sandbox
+                recipe_retried = False
+                retry_rationale = None
+                sandbox_retry_notice = None
+                while True:
                     attempt_idx, attempt_dir = allocate_next_attempt_dir(task_dir)
 
                     if published_result_file.exists():
@@ -3863,16 +3907,17 @@ def execute_task(
                     started_at = now_iso()
                     t0 = time.monotonic()
 
-                    if route_idx == 0 and recipe_retry_idx == 0:
+                    if retry_rationale:
+                        rationale_for_attempt = retry_rationale
+                    elif route_idx == 0:
                         rationale_for_attempt = selection_rationale
-                    elif recipe_retry_idx > 0:
-                        rationale_for_attempt = (
-                            f"adapted recipe retry on {route['route_id']} after {attempts_history[-1]['error_class']}"
-                        )
-                    else:
+                    elif attempts_history:
                         rationale_for_attempt = (
                             f"fallback after {attempts_history[-1]['route_id']} ({attempts_history[-1]['error_class']})"
                         )
+                    else:
+                        rationale_for_attempt = selection_rationale
+                    attempt_env = child_env if attempt_sandbox == "bypass" else sandbox_env
 
                     append_manifest_event(
                         run_dir,
@@ -3885,6 +3930,7 @@ def execute_task(
                             "parent_task_id": eff_parent_task,
                             "attempt": attempt_idx,
                             "route_id": route["route_id"],
+                            "sandbox_mode": attempt_sandbox,
                             "prompt_sha256": prompt_sha256,
                             "started_at": started_at,
                             "selection_rationale": rationale_for_attempt,
@@ -3951,10 +3997,10 @@ def execute_task(
                                 effort,
                                 keep_session,
                                 resume_session_id,
-                                effective_sandbox,
+                                attempt_sandbox,
                                 effective_cwd,
                                 timeout_sec,
-                                child_env,
+                                attempt_env,
                                 recipe_flags=current_recipe_flags,
                                 allow_gh=allow_gh,
                                 allow_network=allow_network,
@@ -3969,10 +4015,10 @@ def execute_task(
                                 effort,
                                 keep_session,
                                 resume_session_id,
-                                effective_sandbox,
+                                attempt_sandbox,
                                 effective_cwd,
                                 timeout_sec,
-                                child_env,
+                                attempt_env,
                                 recipe_flags=current_recipe_flags,
                                 allow_gh=allow_gh,
                                 allow_network=allow_network,
@@ -3988,10 +4034,10 @@ def execute_task(
                                 effort,
                                 keep_session,
                                 resume_session_id,
-                                effective_sandbox,
+                                attempt_sandbox,
                                 effective_cwd,
                                 timeout_sec,
-                                child_env,
+                                attempt_env,
                                 recipe_flags=current_recipe_flags,
                                 allow_gh=allow_gh,
                                 allow_network=allow_network,
@@ -4007,10 +4053,10 @@ def execute_task(
                                 effort,
                                 keep_session,
                                 resume_session_id,
-                                effective_sandbox,
+                                attempt_sandbox,
                                 effective_cwd,
                                 timeout_sec,
-                                child_env,
+                                attempt_env,
                                 recipe_flags=current_recipe_flags,
                                 policy=execution_policy,
                                 workspace_dirs=effective_workspace_dirs,
@@ -4100,6 +4146,23 @@ def execute_task(
                     ended_at = now_iso()
                     duration_ms = int((time.monotonic() - t0) * 1000)
 
+                    sandbox_failure = (
+                        sandbox_retry_reason(res, agent_info)
+                        if can_retry_without_sandbox and attempt_sandbox != "bypass"
+                        and route["route_id"] not in sandbox_required_routes
+                        else None
+                    )
+                    if sandbox_failure:
+                        # An advisory can accompany an otherwise complete stream when
+                        # sandbox setup prevented the agent from carrying out the task.
+                        res.update(
+                            status="failed",
+                            exit_code=res.get("exit_code") or 1,
+                            error_class="sandbox",
+                            error=res.get("error") or _denial_error(res.get("denials_observed") or [])
+                            or sandbox_failure,
+                        )
+
                     maintenance_notice: dict[str, Any] | None = None
                     if res.get("error_class") in ACCOUNT_ROUTE_FAILURES:
                         if res.get("error_class") == "quota":
@@ -4162,7 +4225,7 @@ def execute_task(
                             route,
                             str(res["session_id"]),
                             effort=effort,
-                            sandbox_mode=effective_sandbox,
+                            sandbox_mode=attempt_sandbox,
                             effective_cwd=effective_cwd,
                             resumable=True,
                         )
@@ -4210,7 +4273,7 @@ def execute_task(
                         "official_model_id": off_model_id,
                         "variant": route.get("variant"),
                         "effort": effort or route.get("variant"),
-                        "sandbox_mode": effective_sandbox,
+                        "sandbox_mode": attempt_sandbox,
                         "cwd": effective_cwd,
                         "workspace_dirs": effective_workspace_dirs,
                         "requested_model": res.get("requested_model") or route.get("requested_model") or route["model_id"],
@@ -4255,7 +4318,10 @@ def execute_task(
                             agent, execution_policy, str(res.get("status") or "failed")
                         ),
                         "denials_observed": res.get("denials_observed"),
-                        "warnings": res.get("warnings") or [],
+                        "warnings": [
+                            *([sandbox_retry_notice] if sandbox_retry_notice else []),
+                            *(res.get("warnings") or []),
+                        ],
                         "model_verified": res.get("model_verified", bool(res.get("observed_model"))),
                         "guard": res.get("guard"),
                     }
@@ -4270,6 +4336,7 @@ def execute_task(
                         "parent_task_id": eff_parent_task,
                         "attempt": attempt_idx,
                         "route_id": route["route_id"],
+                        "sandbox_mode": attempt_sandbox,
                         "official_agent": off_agent,
                         "official_model_id": off_model_id,
                         "prompt_sha256": prompt_sha256,
@@ -4314,13 +4381,28 @@ def execute_task(
                     if res.get("error_class") in ("mutated", "guard_failed"):
                         return meta_payload
 
-                    # Retry the same route once if self-repair adapted recipe flags on `no_option` or `format`
+                    if sandbox_failure:
+                        sandbox_retry_notice = (
+                            f"Retrying {route['route_id']} without its local sandbox because {sandbox_failure}."
+                        )
+                        print(f"WARNING: {sandbox_retry_notice}", file=sys.stderr)
+                        retry_rationale = sandbox_retry_notice
+                        attempt_sandbox = "bypass"
+                        continue
+
+                    # A sandbox recovery gets one bypass attempt. Otherwise an
+                    # adapted recipe can retry the current mode once.
                     if (
-                        recipe_retry_idx == 0
+                        not recipe_retried
+                        and not sandbox_retry_notice
                         and res.get("error_class") in ("no_option", "format")
                         and maintenance_notice
                         and maintenance_notice.get("recipe_changed")
                     ):
+                        recipe_retried = True
+                        retry_rationale = (
+                            f"adapted recipe retry on {route['route_id']} after {res['error_class']}"
+                        )
                         continue
                     break
 
@@ -5091,7 +5173,14 @@ def main() -> int:
         "--sandbox",
         default=None,
         choices=["workspace-write", "read-only", "bypass"],
-        help="Execution permission mode (defaults to workspace-write, or inherits coroutine mode unless explicitly set).",
+        help="Execution permission mode. Omit to prefer workspace-write with sandbox recovery, "
+        "or to inherit a saved coroutine mode when resuming.",
+    )
+    parser.add_argument(
+        "--allow-sandbox-fallback",
+        action="store_true",
+        help="Treat an explicit --sandbox mode as a preference and allow one same-route retry "
+        "without the local sandbox after a sandbox setup or credential access failure.",
     )
     parser.add_argument("--cwd", help="Working directory for the subagent process.")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="Wall-clock timeout in seconds.")
@@ -5261,6 +5350,7 @@ def main() -> int:
         resume_session_id=args.resume,
         resume_task_id=args.resume_task,
         sandbox_mode=args.sandbox,
+        allow_sandbox_fallback=args.allow_sandbox_fallback,
         cwd=args.cwd,
         timeout_sec=args.timeout,
         queue_timeout_sec=args.queue_timeout,

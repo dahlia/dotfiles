@@ -48,6 +48,9 @@ naming OS/sandbox denial. If Codex has no structured denial and its completed
 answer starts by explicitly reporting shell calls failed with
 `sandbox-exec: sandbox_apply: Operation not permitted`, the receipt adds a
 single advisory labeled as a Codex self-report, not a verified tool event.
+When sandbox fallback is enabled, a recognized setup failure records a
+failed attempt with `error_class: sandbox` and retries the same route.
+The final receipt records the retry warning and its actual `sandbox_mode`.
 Ordinary command output is not evidence: tests printing “permission”,
 `429` or “quota exceeded” must not become permission/quota failures.
 `warnings` similarly records recovered CLI errors without changing status.

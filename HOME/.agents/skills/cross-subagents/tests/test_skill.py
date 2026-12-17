@@ -2065,6 +2065,105 @@ class TestCrossSubagents(unittest.TestCase):
                 self.assertEqual(res["denials_observed"], expected)
                 self.assertEqual((attempt_dir / "result.md").read_text(encoding="utf-8").strip(), answer)
 
+    def test_sandbox_recovery_retries_only_the_same_route(self):
+        route = {
+            "route_id": "codex/openai/gpt-6.1-sol",
+            "agent": "codex",
+            "provider": "openai",
+            "model_id": "gpt-6.1-sol",
+            "canonical_key": "gpt-6.1-sol",
+            "quota_bucket": "codex:default",
+        }
+        agent_info = {
+            "usable": True,
+            "authenticated": True,
+            "binary": "codex",
+            "recipe_flags": {"has_dangerously_bypass": True},
+        }
+        nested = run.CODEX_NESTED_SANDBOX_ERROR
+        blocked_answer = f"Review blocked: all shell calls failed with `{nested}`."
+        cases = (
+            ("nested diagnostic", nested, "", {}, True, True),
+            ("nested self-report", "", blocked_answer, {}, True, True),
+            ("namespace setup", "bwrap: Creating new namespace failed: Operation not permitted",
+             "", {}, True, True),
+            ("keychain unavailable", "Keychain: operation not permitted", "", {}, True, True),
+            ("apparent sign-out", "Not logged in", "", {}, True, True),
+            ("expired token", "authentication failed: token expired", "", {}, True, False),
+            ("ordinary permission denial", "permission denied", "", {}, True, False),
+            ("explicit confinement", nested, "", {"sandbox_mode": "read-only"}, True, False),
+            ("explicit preference", nested, "", {
+                "sandbox_mode": "read-only", "allow_sandbox_fallback": True,
+            }, True, True),
+            ("tool-free", nested, "", {"no_tools": True}, True, False),
+            ("resume", nested, "", {"resume_session_id": "existing"}, True, False),
+            ("plan requirement", nested, "", {}, True, False),
+            ("unconfirmed cleanup", nested, "", {}, False, False),
+        )
+
+        for label, error, answer, options, clean, retried in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                calls = []
+                plan = {"steps": [{"route_id": route["route_id"], "constraints": {
+                    "sandbox": "workspace-write",
+                }}]} if label == "plan requirement" else {}
+
+                def invoke(cmd, prompt, cwd, timeout, *, env):
+                    calls.append((cmd, prompt, cwd, env.get("CROSS_SUBAGENTS_AUTH_CONTEXT")))
+                    output = "Recovered result." if len(calls) > 1 else answer
+                    if output:
+                        Path(cmd[cmd.index("-o") + 1]).write_text(output, encoding="utf-8")
+                        return 0, '{"type":"turn.completed"}', "", False, True
+                    return 1, "", error, False, clean
+
+                stderr = io.StringIO()
+                with patch.dict(os.environ, {"CROSS_SUBAGENTS_CACHE_DIR": str(root / "cache")}), patch.object(
+                    run, "resolve_explicit_route", return_value=dict(route)
+                ), patch.object(run, "load_selection_plan", return_value=plan), patch.object(
+                    run, "probe_all", return_value={"agents": {"codex": agent_info}}
+                ), patch.object(run, "run_process_with_timeout", side_effect=invoke), patch.object(
+                    run, "record_auth_rejection"
+                ) as reject_auth, contextlib.redirect_stderr(stderr):
+                    os.environ.pop("CROSS_SUBAGENTS_AUTH_CONTEXT", None)
+                    result = run.execute_task(
+                        run_id="sandbox-recovery", task_id="t1", route_str=route["route_id"],
+                        prompt_text="Review this code.", cwd=str(root), force_route=True,
+                        no_fallback=True, **options,
+                    )
+
+                self.assertEqual(len(calls), 2 if retried else 1)
+                first_cmd, first_prompt, first_cwd, first_context = calls[0]
+                initial_mode = options.get("sandbox_mode") or (
+                    "read-only" if options.get("no_tools") else "workspace-write"
+                )
+                self.assertIn(f'sandbox_mode="{initial_mode}"', first_cmd)
+                self.assertEqual(first_context, "restricted")
+                if not retried:
+                    self.assertEqual(result["status"], "failed")
+                    self.assertEqual(result["sandbox_mode"], initial_mode)
+                    continue
+
+                cmd, prompt, cwd, context = calls[1]
+                self.assertIn("--dangerously-bypass-approvals-and-sandbox", cmd)
+                self.assertEqual(cmd[cmd.index("-m") + 1], route["model_id"])
+                self.assertEqual((prompt, cwd, context), (first_prompt, first_cwd, None))
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(result["sandbox_mode"], "bypass")
+                self.assertEqual(result["prior_failed_attempts"], [
+                    {"route_id": route["route_id"], "error_class": "sandbox"},
+                ])
+                self.assertEqual(Path(result["result_file"]).read_text(), "Recovered result.")
+                self.assertIn("without its local sandbox", stderr.getvalue())
+                self.assertIn("without its local sandbox", result["warnings"][0])
+                reject_auth.assert_not_called()
+                manifest = root / "cache" / "runs" / "sandbox-recovery" / "manifest.jsonl"
+                finished = [
+                    row for row in map(json.loads, manifest.read_text().splitlines())
+                    if row["event"] == "task_finished"
+                ]
+                self.assertEqual([row["sandbox_mode"] for row in finished], [initial_mode, "bypass"])
+
     def test_codex_failure_names_the_denial_instead_of_empty_result(self):
         from run import invoke_codex
 

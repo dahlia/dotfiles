@@ -136,18 +136,21 @@ python3 <skill-dir>/scripts/run.py \
 Add `--route <agent>/<provider>/<model>` for an explicit selection.
 Fallback must preserve persisted plan constraints; without a plan it retains
 the canonical model within the vendor unless bounded substitution is explicit.
-Use `--no-fallback` for exact-route-only gates. Do not silently downgrade,
-change vendors, introduce metered billing or broaden permissions. On quota
+Use `--no-fallback` for exact-route-only gates. Preserve model, vendor,
+billing and required permissions during recovery. On quota
 failure `run.py` excludes the affected pool and reselects within the original
 constraints. If a receipt has `quota_recovery.status: needs_coordinator`,
 follow [quota-handover.md](references/quota-handover.md) in the same turn.
 If no compatible route exists, ask the user about the closest available
 replacement or waiting for reset; do not just summarize the failure.
 
-Choose the least authority appropriate to the task:
-`--sandbox read-only` for reviews, default `workspace-write` for scoped edits;
-`bypass` only when actually authorized/needed. `--allow-shell` permits focused
-tests; `--isolate` suppresses ambient hooks/skills.
+The default starts in `workspace-write` and retries the same route without
+its local sandbox when sandbox setup or credential access fails. Pass
+`--sandbox workspace-write` to require confinement or `--sandbox read-only`
+for enforced reviews. Add `--allow-sandbox-fallback` when an explicit mode
+is a preference and unrestricted local execution is acceptable.
+`--allow-shell` permits focused tests. `--isolate` suppresses ambient
+hooks/skills.
 `--no-tools` is **not enforced** by Codex/Antigravity: require a route with
 `tools_enforced: true` for a hard gate.
 `--guard` detects protected-input changes, **not a sandbox or proof of no

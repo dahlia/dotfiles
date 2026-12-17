@@ -18,10 +18,20 @@ proof that the child can access it. See [orchestration.md](orchestration.md),
 
 ## Tool and sandbox posture
 
-- `--sandbox workspace-write` is the default; `read-only` is for non-mutating
-  reviews. Use `bypass` only when explicitly appropriate, for example when a
-  permitted local test runner needs unrestricted execution. Do not silently
-  widen permissions to recover a failed task.
+- Omitting `--sandbox` starts in `workspace-write` and permits one retry on
+  the same route without its local sandbox if setup or local credential
+  access fails. Nested macOS sandboxes, Linux namespace setup errors and
+  credential store access errors are examples. An apparent sign-out also
+  qualifies when a current host probe verified authentication.
+- Passing `--sandbox workspace-write` or `--sandbox read-only` requires that
+  mode. Add `--allow-sandbox-fallback` if the mode is a preference and bypass
+  is acceptable. Saved sandbox requirements, `--no-tools` and session
+  resumes disable the bypass retry. A retry runs within any restrictions
+  inherited from the coordinator. If those restrictions block authentication
+  probes before launch, dispatch from a permitted host context.
+- The retry preserves the route, prompt, working directory and guard.
+  `--no-fallback` disables switching routes. A retry produces a warning
+  and records the actual `sandbox_mode` in the receipt and run manifest.
 - `--no-tools` implies read-only. Claude (`--tools ""`) and OpenCode (all-deny
   agent) enforce it; Codex and Antigravity rely on a prepended instruction and
   report `tools_enforced: false`. Failed attempts report null rather than

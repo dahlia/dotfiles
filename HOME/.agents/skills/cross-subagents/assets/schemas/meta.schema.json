@@ -93,6 +93,7 @@
         "quota",
         "transient",
         "permission",
+        "sandbox",
         "timeout",
         "format",
         "capacity",
@@ -130,7 +131,7 @@
     },
     "denials_observed": {
       "type": ["array", "null"],
-      "description": "Structured tool refusals the adapter observed (explicit denied/declined status, denial flag, or a tool-runner error naming an OS/sandbox denial). Advisory only: a completed turn with a final answer is still ok, and callers decide whether the refusals matter. Ordinary command output is never used as evidence."
+      "description": "Tool refusals observed by the adapter. Usually advisory, though a recognized sandbox setup failure can trigger a same-route retry. Ordinary command output is never used as evidence."
     },
     "warnings": {
       "type": ["array", "null"],
