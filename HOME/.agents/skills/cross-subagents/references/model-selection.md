@@ -366,11 +366,10 @@ a flagship and a flash variant are interchangeable.
 
 When quota prevents this chain from continuing, follow
 [quota hand-over](quota-handover.md). The coordinator must preserve the assigned
-work, reselect under its original requirements, or ask with a disclosed
-30-minute default when those requirements need to change. This recovery may
-start a new task; `run.py` does not conduct the user conversation or arm the
-host timer. Record the new task link with `run.py record-handover` so the final
-report retains the transition.
+work and reselect immediately under its original requirements. Ask for a
+decision only if substitution requires changing those requirements. This
+recovery may start a new task; record the new task link with
+`run.py record-handover` so the final report retains the transition.
 
 
 Absolute quota headroom vs. deceptive percentage usage
@@ -424,7 +423,9 @@ act as soft trade-offs above the quality floor:
     free reset credit expiring within 72 hours is available, record the user
     notification via `scripts/quota.py notify-reset-credit --run-id <run-id>`
     and notify the user asynchronously without blocking execution on other
-    routes. If the run remains blocked with no user objection after 30 minutes
+    routes. The credit's notification window is separate from quota hand-over;
+    do not hold a review or assignment open to reach it. If the run is still
+    active and blocked with no user objection after 30 minutes
     (or immediately if the user approves with `--user-approved`),
     `scripts/quota.py consume-reset-credit --run-id <run-id>` redeems at most
     one free credit per run using an attempt-scoped `idempotencyKey`, verifies

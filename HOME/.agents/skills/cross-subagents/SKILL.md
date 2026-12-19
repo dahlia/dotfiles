@@ -139,10 +139,12 @@ the canonical model within the vendor unless bounded substitution is explicit.
 Use `--no-fallback` for exact-route-only gates. Preserve model, vendor,
 billing and required permissions during recovery. On quota
 failure `run.py` excludes the affected pool and reselects within the original
-constraints. If a receipt has `quota_recovery.status: needs_coordinator`,
-follow [quota-handover.md](references/quota-handover.md) in the same turn.
-If no compatible route exists, ask the user about the closest available
-replacement or waiting for reset; do not just summarize the failure.
+constraints. If selection is blocked by quota or a receipt has
+`quota_recovery.status: needs_coordinator`, follow
+[quota-handover.md](references/quota-handover.md) in the same turn: look for an
+available provider or model and launch a compatible replacement immediately.
+Treat a reset time as diagnostic information. Wait for a reset only if the
+user explicitly asks to wait.
 
 The default starts in `workspace-write` and retries the same route without
 its local sandbox when sandbox setup or credential access fails. Pass

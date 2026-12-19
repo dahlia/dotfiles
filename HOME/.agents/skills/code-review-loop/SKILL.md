@@ -195,11 +195,13 @@ jq -r '.unfilled[]? | "UNFILLED step \(.step): \(.reason)"' "$PLAN"
 
 `$WORK/step1.json`, `step2.json` and `step3.json` are the authoritative route
 for each step. They are what Step 3 reads, and what a re-plan replaces. An
-unfilled step has an empty file; skip it and report the reason. Print the table
+unfilled step has an empty file until a route is selected. Print the table
 to the user and keep the rationale with the scope note in `$WORK`.
 
-**If a step is unfilled** (`status: partial` or `no_route_available`), run the
-steps that were filled and report the missing one. Do not fill a gap by
+**If a step is unfilled** (`status: partial` or `no_route_available`), check
+the reason. If quota prevented selection, apply the quota recovery rules
+below with the original role spec and quota-read scope. Run the steps that
+can be filled and report the missing one. Do not fill a gap by
 repeating another step's model or by quietly dropping to a single frontier
 reviewer and calling the loop complete. If no frontier step can be filled, stop
 and report the constraint that blocked it.
@@ -210,23 +212,35 @@ and add the pin key (`pin_agent`, `pin_provider` or `pin_model`). The selector
 applies pins and vendor filters together; leaving the default vendor rule in
 place turns a legitimate pin into `no_route_available`.
 
-**If a route fails mid-loop** (quota, authentication, model unavailable), do
-not resume its session on another model and do not let `run.py` fall back
-silently. Re-plan that one step with *cumulative* exclusions: every route the
-loop has already used, the failed route's vendor, and the other frontier
-step's vendor. Keep the arrays across failures; never reset them.
+**If a route fails mid-loop** (quota, authentication, model unavailable),
+re-plan the affected step immediately. Keep `run.py --no-fallback` so every
+replacement gets a fresh guarded attempt. Exclude failed routes and routes
+already used by the other steps. For a frontier step, also exclude the other
+frontier step's planned or actual vendor. Keep these exclusions across
+replacement attempts.
+
+For quota, follow the [cross-subagents quota hand-over procedure](../cross-subagents/references/quota-handover.md).
+Use the recorded quota failure to exclude the exhausted pool or model window.
+For native execution, record that observation before re-planning. If the
+quota state cannot reflect the observation, explicitly exclude the routes
+known to share the exhausted limit. Leave the failed vendor eligible on
+unaffected pools or model windows. Re-plan within the role, user pins,
+quota-read scope and authorized billing, and start the replacement as soon
+as one is available. For authentication or model unavailability, also
+exclude the failed vendor unless a user pin requires it.
 
 ~~~~ bash
 STEP=<failed step number>
-EXCLUDE_ROUTES=(...)     # every route used so far, plus the failed route
-EXCLUDE_VENDORS=(...)    # failed vendor + the other frontier step's vendor
+EXCLUDE_ROUTES=(...)     # failed routes and routes used by the other steps
+EXCLUDE_VENDORS=(...)    # other frontier vendor, plus any non-quota exclusions above
+QUOTA_ARGS=()            # reuse the original quota-read flags, if any
 EXCLUDE_ARGS=()
 for r in "${EXCLUDE_ROUTES[@]}"; do EXCLUDE_ARGS+=(--exclude-route "$r"); done
 for v in "${EXCLUDE_VENDORS[@]}"; do EXCLUDE_ARGS+=(--exclude-vendor "$v"); done
 
 REPLAN="$WORK/step${STEP}.replan.json"
 python3 "$CROSS/scripts/select_route.py" --task code_review --steps 1 \
-  --step-spec '<role spec>' "${EXCLUDE_ARGS[@]}" > "$REPLAN"
+  --step-spec "@$ROLE_SPEC" "${EXCLUDE_ARGS[@]}" "${QUOTA_ARGS[@]}" > "$REPLAN"
 
 if jq -e '.status == "ok" and (.steps | length) > 0' "$REPLAN" >/dev/null; then
   jq '.steps[0]' "$REPLAN" > "$WORK/step${STEP}.json"   # install the replacement
@@ -242,16 +256,18 @@ round use it; a plan printed to the terminal is not read again. If the re-plan
 fails, remove the file so Step 3 skips the step instead of retrying the failed
 route.
 
-For step 1, `<role spec>` is
+Set `ROLE_SPEC` to a file containing the step's original spec, including
+any user pins. For the default step 1, the spec is
 `{"speed":"fast","quality_floor":0.60,"exclude_vendor":["openai","anthropic","google"]}`.
 For steps 2 and 3 it is
 `{"include_vendor":["openai","anthropic","google"],"max_tier":2}`.
 
-Global and step-level `--exclude-vendor` are additive in the planner, so the
-failed vendor cannot leak back in through the role spec. When no independent
-vendor remains for a frontier step, leave it unfilled and report it; never
-reuse the other frontier step's vendor. A different model is a different
-reviewer: start its rounds from round 1, not by resuming the failed session.
+Global and step-level `--exclude-vendor` are additive in the planner. When
+no eligible independent reviewer remains, mark the step unavailable and
+continue with the other eligible steps. Ask if a replacement needs a change
+to a user requirement. Wait for quota reset only at the user's explicit
+request. Start a replacement in a fresh session and start a different
+model's rounds from round 1.
 
 
 Step 3: Run the steps
@@ -473,9 +489,9 @@ the command exit. For native, check the reviewer metadata. If the copy guard
 fails to verify the copy, mark that step unknown. Continue with the remaining
 steps when termination and origin verification succeeded.
 
-Classify failures by `error_class` before retrying. `quota`, `auth` or
-`model_unavailable` (and `status: quota`) means re-plan the step or report it
-unavailable. For a timeout:
+Classify failures by `error_class` before retrying. For `quota` (including
+`status: quota`), `auth` or `model_unavailable`, use the immediate re-plan
+procedure in Step 2 once termination and origin checks permit it. For a timeout:
 
 1. If termination and origin checks permit it, retry **once** on the same
    route and scope with a fresh copy, task ID, session and prefix. Do not
@@ -659,6 +675,8 @@ Close with a short summary the user can act on:
 
  -  The planned three routes, the actual observed model for each step, and how
     many rounds each took.
+ -  Any quota hand-overs, with the failed route, replacement and its outcome,
+    or the requirement that left the step unavailable.
  -  Each step's outcome: clean, findings applied, unknown, failed, unavailable,
     or blocked. For an unavailable step, give the `error_class` and the route that
     failed. For an unfilled plan step, give the reason. If a failed round left a
