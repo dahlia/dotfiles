@@ -110,6 +110,16 @@ of names in direct quotations: “Github” stays “Github”. When you cannot
 confirm a form after checking, keep the draft's version and note the uncertainty
 outside the piece instead of silently choosing.
 
+### Languages and writing systems
+
+Capitalize names of languages, peoples, and countries and their derived
+adjectives, including Korean, Chinese, and Japanese. Keep those capitals in
+phrases such as Latin characters, Roman numerals, Chinese characters, and
+Korean alphabet.
+
+Use lowercase for hangul, hanja, kanji, kana, katakana, hiragana, pinyin, and
+hanzi in running prose. Follow normal sentence capitalization.
+
 ## ActivityPub, Activity Streams, and Activity Vocabulary names
 
 In ActivityPub, Activity Streams 2.0 (including the Activity Vocabulary), and
