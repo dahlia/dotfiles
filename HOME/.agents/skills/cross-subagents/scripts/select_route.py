@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from datetime import date
 from pathlib import Path
 import re
@@ -1657,9 +1658,15 @@ def select_routes(
     if allowed_billing_modes is not None:
         candidates = [c for c in candidates if c["billing_mode"] in allowed_billing_modes]
 
+    codex_session = bool(os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID"))
+
+    def defer_route(route: dict[str, Any]) -> bool:
+        return codex_session and route["agent"] == "opencode" and route["provider"] == "openai"
+
     candidates.sort(
         key=lambda c: (
             bool(prefer_canonical_key and c["canonical_key"] == prefer_canonical_key),
+            not defer_route(c),
             round(c["score"], 2),
             c["_headroom_sort"],
             -c["latency_tier"],
@@ -1704,6 +1711,10 @@ def select_routes(
         }
 
     selected = candidates[0]
+    if defer_route(selected):
+        selected["rationale"] += " (Codex session: no alternative for the preferred model or constraints)"
+    elif any(defer_route(c) for c in candidates):
+        selected["rationale"] += " (Codex session: deprioritized opencode/openai)"
 
     fallbacks: list[dict[str, Any]] = []
     primary_buckets = set(selected["quota"].get("applicable_buckets") or [selected["quota_bucket"]])
@@ -1747,6 +1758,9 @@ def select_routes(
                 fb_copy["same_bucket_as_primary"] = True
                 fallbacks.append(fb_copy)
                 used_canonicals.add(cand["canonical_key"])
+
+    # Bucket diversity can put a deferred route ahead of a same-model fallback.
+    fallbacks.sort(key=defer_route)
 
     return {
         "status": "ok",

@@ -173,6 +173,9 @@ models by task-fit evidence only, so a tight account does not silently demote a
 vendor's flagship to a third model. The default `--step-distinct-vendor` keeps
 steps 2 and 3 on different vendors, which is what makes the second frontier
 read independent.
+In Codex sessions, keep the selector's preference to avoid `opencode/openai`
+when planning and replacing reviewers. Honor explicit pins and retain both
+frontier vendors. Explain any use of that account in the report.
 The selector also favors eligible routes with better local review completion
 times and fewer timeouts. History cannot override the role constraints.
 

@@ -100,5 +100,36 @@ class FallbackQualityTests(unittest.TestCase):
         self.assertNotIn("pin_model", policy)
 
 
+class CodexSessionTests(unittest.TestCase):
+    def select(self, env, **constraints):
+        remote = common.normalize_model_route("opencode", "openai", "gpt-6-astra")
+        native = common.normalize_model_route("codex", "openai", "gpt-6-astra")
+        catalog = {r["agent"]: {"usable": True, "routes": [r]} for r in (remote, native)}
+        with patch.dict("os.environ", env, clear=True), patch.object(
+            select_route, "get_survey", return_value=None
+        ):
+            return select_route.select_routes(
+                "code_review", all_models=catalog,
+                review_history={native["route_id"]: {
+                    "samples": 5, "timeouts": 5, "median_completion_seconds": None,
+                }},
+                quota_state={"buckets": {}, "agents": {}}, **constraints
+            )
+
+    def test_codex_defers_opencode_openai_but_keeps_failover(self):
+        for marker in ("CODEX_THREAD_ID", "CODEX_SESSION_ID"):
+            result = self.select({marker: "session"}, max_tier=2)
+            self.assertEqual(result["selected"]["agent"], "codex")
+            self.assertEqual(result["fallbacks"][0]["agent"], "opencode")
+
+    def test_pin_or_only_remaining_route(self):
+        for constraints in (dict(pin_agent="opencode"), dict(exclude_agents=["codex"])):
+            result = self.select({"CODEX_THREAD_ID": "session"}, **constraints)
+            self.assertEqual(result["selected"]["agent"], "opencode")
+
+    def test_other_hosts_keep_original_order(self):
+        self.assertEqual(self.select({})["selected"]["agent"], "opencode")
+
+
 if __name__ == "__main__":
     unittest.main()

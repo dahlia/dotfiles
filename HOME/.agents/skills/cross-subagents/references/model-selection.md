@@ -265,7 +265,12 @@ Five-step route selection
     [Token generation speed](#token-generation-speed)). `recency` is explained
     in [Model recency](#model-recency).
 
-4.  When scores are within `0.01`, prefer the route with greater effective quota
+4.  In a Codex session (`CODEX_THREAD_ID` or `CODEX_SESSION_ID`), rank
+    `opencode/openai` last before comparing scores, preserving any canonical
+    model preference for recovery. Keep it last among returned fallbacks.
+    This leaves other OpenCode providers and Codex routes unchanged.
+
+    When scores are within `0.01`, prefer the route with greater effective quota
     headroom, then lower latency tier, then a fresher model, then higher
     `tokens_per_sec`, then lower cost.
 

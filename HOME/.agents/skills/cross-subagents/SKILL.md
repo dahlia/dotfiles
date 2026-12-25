@@ -59,6 +59,11 @@ Categories: `code_review`, `security_audit`, `architecture`, `debugging`,
 `ui_debugging`, `frontend`, `code_generation`, `refactoring`, `testing`,
 `prose`, `documentation`, `survey`, `general`.
 
+In Codex sessions, leave `opencode/openai` as a last resort. The selector
+does this automatically. Use that account when explicitly requested or when
+other routes cannot meet the task or recovery requirements. Explain why if
+you use it. A different CLI alone does not give an independent model family.
+
 Carry these requirements into selection **and execution**:
 
 - Named agent/model: `--pin-agent`, `--pin-provider`, `--pin-model`.
