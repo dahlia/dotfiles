@@ -1,6 +1,6 @@
 ---
 name: address-pr-review
-description: Work through unresolved review comments on a GitHub pull request end-to-end — read each thread, fix the code where the reviewer is right, post a short reply explaining yourself where they aren't, group the fixes into well-scoped commits whose messages link to the comments they address, push, post follow-up replies naming the commit that resolved each thread (with bare commit hashes so GitHub auto-links them), resolve every triaged thread, and re-trigger Codex / Gemini if either bot reviewed the PR. Use this skill whenever the user asks to "address PR review", "handle review comments", "respond to review feedback", "apply review suggestions", "go through the review on PR #N", "리뷰 처리", "리뷰 댓글 반영", or anything else that boils down to "deal with the review on this PR" — even when they don't say the word "skill" and even when they only mention one piece of the workflow (e.g. "just resolve the threads"), because doing one piece in isolation usually leaves the PR in a half-addressed state.
+description: Work through unresolved review comments on a GitHub pull request end-to-end — read each thread, fix the code where the reviewer is right, post a short reply explaining yourself where they aren't, group the fixes into well-scoped commits whose messages link to the comments they address, push, post follow-up replies naming the commit that resolved each thread, resolve every triaged thread, and re-trigger Codex / Gemini if either bot reviewed the PR. Use this skill whenever the user asks to "address PR review", "handle review comments", "respond to review feedback", "apply review suggestions", "go through the review on PR #N", "리뷰 처리", "리뷰 댓글 반영", or anything else that boils down to "deal with the review on this PR" — even when they don't say the word "skill" and even when they only mention one piece of the workflow (e.g. "just resolve the threads"), because doing one piece in isolation usually leaves the PR in a half-addressed state.
 ---
 
 Address PR review comments
@@ -237,9 +237,7 @@ git log --format='%H %s' "$BASE"..HEAD
 ~~~~
 
 For each commit you just made, copy the full hash directly from this output.
-Prefer the full hash in replies; use a short, unambiguous hash only when there
-is a reason, such as a repository convention. Map each hash to the set of
-comment IDs / URLs it addresses; you'll use this map in Step 6.
+Map each hash to the comment IDs and URLs it addresses for use in Step 6.
 
 **Do not skip this step.** Posting a wrong hash makes the reply useless and the
 PR confusing.
@@ -248,110 +246,43 @@ PR confusing.
 Step 6 — Reply on each thread
 -----------------------------
 
-Prepare every reply using the writing and formatting guidance below before
-posting. For each thread you addressed, name the commit that fixed it.
-Use the original comment's `databaseId` from Step 1 — replies always thread off
-the original, even when the conversation has continued:
+Load `writing-code-forge` with the skill tool before drafting. If it is not
+discoverable by name, read the sibling *writing-code-forge/SKILL.md* in the
+same skills directory. Follow it for language, style, links, review, and
+formatting of both inline replies and top-level comments on review findings.
+Default to the language of the surrounding review conversation when clear.
+
+For a fix, state what changed, name the commit verified in Step 5, and mention
+any relevant validation you ran. For a decline, give a concrete reason in
+one or two sentences. For an existing fix, point to the evidence that the
+finding is already addressed.
+
+Italicize simple glob patterns in prose and escape literal Markdown
+metacharacters within them. Use code spans for URL paths such as `/api/users`.
+
+Save each reply as a UTF-8 Markdown file and complete the shared review and
+formatting steps before posting. Run Hongdown from the repository directory so
+its configuration applies. If formatting fails, keep the draft and report
+the failure. Read the final file, verify any commit hashes against Step 5,
+and post that exact file.
+
+For inline replies, use the original comment's `databaseId` from Step 1
+even when the conversation has continued:
 
 ~~~~ bash
 gh api repos/OWNER/REPO/pulls/PR_NUMBER/comments/COMMENT_DATABASE_ID/replies \
   -X POST -F body=@REPLY_FILE
 ~~~~
 
-For each thread you're declining, post a short reply (1–2 sentences) explaining
-why. Be concrete and non-defensive: name the constraint, convention, or intent
-that makes the suggestion not apply. Match the language of the surrounding
-conversation; if the reviewer wrote in Korean, reply in Korean.
-
 ### Replying to body-only findings
 
 A review body has a review ID, not an original inline comment `databaseId`.
 Do not pass its ID to the inline reply endpoint. If the finding also has an
 inline thread, reply there and track both occurrences as one item. Otherwise,
-post a top-level PR comment using `gh pr comment PR_NUMBER --body-file FILE`.
-Link the parent review and identify each finding by path/line or a short label;
-state its fix with a verified bare commit hash, reasoned decline, or evidence
-that it was already addressed. Group body-only replies when useful, but give
-each finding an explicit outcome. Check existing replies to avoid duplicates.
-
-### Writing and formatting replies
-
-Apply this guidance to inline thread replies and top-level PR comments about
-body-only findings, whether fixing, declining, or documenting an existing fix.
-First inspect repository guidance for issue/PR writing, such as *AGENTS.md*,
-*CONTRIBUTING.md*, linked style guides, and *.github/* templates. Follow any
-applicable repository rules first; the defaults below apply only where they
-do not conflict with those rules.
-
- -  Write commit hashes as plain text, without backticks or other Markdown
-    wrappers, so GitHub can auto-link them. Prefer the full hash verified in
-    Step 5.
- -  Italicize filenames, filesystem paths, extensions, and simple glob patterns
-    in prose: *parser.ts*, *src/parser.ts*, *.ts*, and *\*.test.ts*. Escape
-    literal Markdown metacharacters so the rendered glob remains intact.
-    URL paths are different: use code spans, such as `/api/users`, rather than
-    italics. Keep code identifiers and actual code in code spans/blocks.
- -  Avoid em dashes within sentences; use a colon, semicolon, comma,
-    parentheses, or separate sentences. An em dash may join an item label to
-    its content, but prefer a colon even there.
- -  Prefer italics to bold for emphasis in sentences, and emphasize sparingly.
-    Bold is acceptable for item labels and key columns in tables.
- -  Draft with straight quotes and straight apostrophes. Let Hongdown apply
-    the configured typography; do not manually introduce curly characters or
-    undo its punctuation formatting afterward.
- -  Do not hard-wrap prose. Keep each paragraph on one source line; preserve
-    meaningful breaks for lists and code blocks.
-
-Use [Wikipedia's Signs of AI writing] as a reference when reviewing the draft,
-rather than as a mechanical banned-word list. Keep replies specific to the
-finding: state the change and relevant validation, or the concrete evidence
-for declining it. Remove inflated claims, generic praise, vague attribution,
-formulaic contrasts, filler transitions, and redundant summaries. Do not
-claim tests or checks that you did not run, or add elaborate headings and
-lists to a reply that needs only a sentence or two.
-
-[Wikipedia's Signs of AI writing]: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
-
-### Format the final body with Hongdown
-
-Save the draft to a UTF-8 Markdown file and format it with Hongdown before
-posting. Always include `--no-line-width` to prevent hard wrapping:
-
-~~~~ bash
-hongdown --no-line-width --write REPLY_FILE
-hongdown --no-line-width --check REPLY_FILE
-~~~~
-
-Run from the repository directory so its Hongdown configuration applies. If
-repository writing rules require different formatter settings, use a
-comment-specific configuration with `--config` instead of changing repository
-or global configuration. Keep `--no-line-width` in the invocation; if an
-explicit repository rule requires wrapping, honor that higher-priority rule
-in the final body.
-
-If `hongdown` is absent from PATH or its shim cannot run, use mise:
-
-~~~~ bash
-mise x aqua:dahlia/hongdown -- hongdown --no-line-width --write REPLY_FILE
-mise x aqua:dahlia/hongdown -- hongdown --no-line-width --check REPLY_FILE
-~~~~
-
-If mise is unavailable or cannot provide Hongdown, download the latest
-platform/architecture-appropriate binary from [Hongdown's latest release],
-extract it into a temporary directory, and invoke that binary with
-`--no-line-width`. Consult the [Hongdown README] for current usage and
-configuration details. If formatting still fails, retain the draft and report
-the failure rather than posting an unformatted body.
-
-Read the formatted file before posting: verify the hashes against Step 5,
-the rendered path/glob emphasis, URL code spans, repository conventions, and
-factual claims. Any subsequent edit must go through Hongdown again. Publish
-the exact formatted file using `-F body=@REPLY_FILE` for an inline REST reply
-or `gh pr comment PR_NUMBER --body-file REPLY_FILE` for a body-only finding;
-do not reconstruct the body in a shell string.
-
-[Hongdown's latest release]: https://github.com/dahlia/hongdown/releases/latest
-[Hongdown README]: https://raw.githubusercontent.com/dahlia/hongdown/refs/heads/main/README.md
+post a top-level PR comment using `gh pr comment PR_NUMBER --body-file REPLY_FILE`.
+Link the parent review and identify each finding by path/line or a short label.
+Group body-only replies when useful and give each finding an explicit outcome.
+Check existing replies to avoid duplicates.
 
 
 Step 7 — Resolve the threads
@@ -441,8 +372,6 @@ Common failure modes
  -  **Replying to the latest comment in a thread instead of the original.** The
     reply endpoint takes the *original* review comment's `databaseId`; that's
     how GitHub knows which thread to attach the reply to.
- -  **Backticking the commit hash in replies.** Re-read every reply before
-    posting. Bare hash. No backticks. No code span.
  -  **Forgetting to resolve declined threads.** Resolution is about the
     conversation being done, not about who was right.
  -  **Skipping `git log` and trusting a remembered hash.** The hash you
