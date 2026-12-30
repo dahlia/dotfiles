@@ -62,7 +62,7 @@ Apply the writing style
 Load `writing` with the skill tool before drafting. If it is not discoverable
 by name, read the sibling *writing/SKILL.md* from the same skills directory
 when available. For non-English text, apply its guidance on structure, tone,
-and review; treat English-specific spelling and punctuation as advisory.
+links, and review. Treat English-specific spelling and punctuation as advisory.
 
 In newly written prose, use sentence case for titles and headings and leave
 headings unnumbered unless the template calls for numbering. Italicize
@@ -168,12 +168,25 @@ and `uname -sm` on Unix-like systems to help identify the platform. Do not
 install anything system-wide for one draft. If formatting is unavailable,
 keep the prose unwrapped and report that Hongdown did not run.
 
-Before formatting, scan the prose for trailing reference bundles and attach
-each reference to the relevant claim. Format after the last edit. Check that
-the formatter preserved frontmatter, heading text and levels, code blocks,
-math delimiters and TeX commands, and link targets. It can reorder reference
-definitions and turn `--` in prose into an em dash; rewrite the sentence and
-format again if it does. Check the calling skill's requirements before
-handing over the draft.
+Format after the last edit. Check that the formatter preserved frontmatter,
+heading text and levels, code blocks, math delimiters and TeX commands, and
+link targets. It can reorder reference definitions and turn `--` in prose
+into an em dash. Rewrite the sentence and format again if it does.
+
+Before handover, check source links in the saved, formatted draft. Run the
+bundled detector with the script path relative to this skill's directory.
+
+~~~~ bash
+uv run --no-project --script <skill-dir>/scripts/check_source_links.py <draft.md>
+~~~~
+
+Exit status 1 means the detector found candidates. Read the reported
+paragraphs in context. Move detached citations into the sentence they
+support, preserve their targets, then format and check the
+saved file again. Discard candidates that are valid prose, navigation, or
+bibliography links. The detector flags link placement in CommonMark prose
+and cannot judge what a source supports. Apply the prose-link rule by reading
+the final file even when the detector finds nothing or cannot run. Check the
+calling skill's requirements before handing over the draft.
 
 [Hongdown releases]: https://github.com/dahlia/hongdown/releases/latest
