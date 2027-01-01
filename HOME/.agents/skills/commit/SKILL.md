@@ -45,6 +45,10 @@ However, you can use some conventions that are commonly used in commit messages,
 such as using bullet points, numbered lists, or separating paragraphs with blank
 lines.
 
+If the repository uses [Sacho](https://sacho.dev/) to manage its changelog,
+include a `Changelog: none` trailer in the final trailer block when the
+staged changes contain no changelog update.
+
 Don't put `Generated with [Claude Code](https://claude.ai/code)`, or
 `Co-authored-by` trailers at the end of the commit message. Add an
 `Assisted-by` trailer for yourself and for each significant delegated
