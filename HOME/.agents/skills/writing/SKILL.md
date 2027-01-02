@@ -152,6 +152,14 @@ method name so the reader sees it is callable: `parseHeader()`,
 `response.json()`. Activity Streams and ActivityPub type names follow the same
 rule; see the section above.
 
+### POSIX signals and Unix manual page references
+
+Set POSIX signal names such as `SIGINT` and `SIGKILL` in inline code. For
+Unix manual page references, include the page name and parenthesized section
+number in the same code span, as in `printf(3)` and `signal(7)`. Use backticks
+in Markdown, `<code>` in HTML, and the equivalent monospace style in other
+formatted documents.
+
 ### HTTP
 
 Write a status code with its registered reason phrase, and set the whole thing
